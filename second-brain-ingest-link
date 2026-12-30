@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Capture a URL from KDE clipboard (or prompt) with watched status and a context note into Second Brain DROP ZONE."""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+from urllib.parse import urlparse
+
+INGEST_DIR = pathlib.Path(os.environ.get("SECOND_BRAIN_INGEST_DIR") or "~/Documents/Obsidian/DROP ZONE/Ingest Second Brain").expanduser()
+URL_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
+RESULT_PREFIX = "RESULT_JSON:"
+
+
+def run_cmd(args: list[str], env: dict[str, str] | None = None) -> tuple[int, str, str]:
+    proc = subprocess.run(args, capture_output=True, text=True, env=env)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def get_clipboard() -> str:
+    rc, out, _ = run_cmd(["qdbus6", "org.kde.klipper", "/klipper", "getClipboardContents"])
+    if rc == 0:
+        return out.strip()
+    return ""
+
+
+def notify(title: str, body: str, icon: str = "bookmark-new") -> None:
+    subprocess.run(
+        ["notify-send", "-a", "Second Brain", "-i", icon, title, body],
+        check=False,
+    )
+
+
+def detect_source_label(url: str) -> tuple[str, str]:
+    host = (urlparse(url).hostname or "").lower()
+    if host in {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "music.youtube.com"}:
+        return "youtube", "YouTube"
+    clean_host = re.sub(r"^www\.", "", host)
+    clean_host = re.sub(r"[^a-zA-Z0-9.-]+", "-", clean_host).strip("-") or "Link"
+    return "web", clean_host
+
+
+def build_qml(initial_url: str) -> str:
+    url_json = json.dumps(initial_url)
+    prefix_json = json.dumps(RESULT_PREFIX)
+    return f"""import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+ApplicationWindow {{
+    id: win
+    visible: true
+    title: "Second Brain — Queue Link"
+    flags: Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
+    width: 580
+    minimumWidth: 460
+    height: mainLayout.implicitHeight + 32
+    minimumHeight: mainLayout.implicitHeight + 32
+    maximumHeight: mainLayout.implicitHeight + 32
+
+    readonly property string initialUrl: {url_json}
+    readonly property string resultPrefix: {prefix_json}
+    readonly property bool isYouTube: /(^https?:\\/\\/(www\\.|m\\.|music\\.)?(youtube\\.com|youtu\\.be)\\b)/i.test(urlField.text.trim())
+
+    function submit() {{
+        var u = urlField.text.trim()
+        if (!/^https?:\\/\\/\\S+$/i.test(u)) {{
+            errorLabel.text = "Please enter a valid http(s):// URL."
+            errorLabel.visible = true
+            urlField.forceActiveFocus()
+            return
+        }}
+        console.log(resultPrefix + JSON.stringify({{
+            accepted: true,
+            url: u,
+            watched: watchedYes.checked,
+            note: noteField.text.trim()
+        }}))
+        Qt.quit()
+    }}
+
+    function cancel() {{
+        console.log(resultPrefix + JSON.stringify({{ accepted: false }}))
+        Qt.quit()
+    }}
+
+    Shortcut {{
+        sequences: [StandardKey.Cancel]
+        onActivated: win.cancel()
+    }}
+
+    ColumnLayout {{
+        id: mainLayout
+        anchors.fill: parent
+        anchors.margins: 16
+        spacing: 12
+
+        Label {{
+            text: "URL to ingest"
+            font.bold: true
+        }}
+
+        TextField {{
+            id: urlField
+            Layout.fillWidth: true
+            text: win.initialUrl
+            placeholderText: "https://www.youtube.com/watch?v=..."
+            selectByMouse: true
+            onTextChanged: errorLabel.visible = false
+            onAccepted: win.submit()
+        }}
+
+        Label {{
+            id: errorLabel
+            visible: false
+            color: "#e05252"
+            font.pointSize: Math.max(9, font.pointSize - 1)
+        }}
+
+        Label {{
+            text: win.isYouTube ? "Have you watched this video?" : "Have you watched / read this?"
+            font.bold: true
+            Layout.topMargin: 2
+        }}
+
+        RowLayout {{
+            spacing: 20
+
+            RadioButton {{
+                id: watchedNo
+                text: win.isYouTube ? "No, haven't watched yet" : "No, not yet"
+                checked: true
+            }}
+
+            RadioButton {{
+                id: watchedYes
+                text: win.isYouTube ? "Yes, already watched" : "Yes, already watched / read"
+            }}
+        }}
+
+        Label {{
+            text: "Context / notes for Second Brain Manager (optional)"
+            font.bold: true
+            Layout.topMargin: 2
+        }}
+
+        TextField {{
+            id: noteField
+            Layout.fillWidth: true
+            placeholderText: "Why are you saving this? (Enter to save, Esc to cancel)"
+            selectByMouse: true
+            onAccepted: win.submit()
+        }}
+
+        RowLayout {{
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            spacing: 8
+
+            Item {{ Layout.fillWidth: true }}
+
+            Button {{
+                text: "Cancel"
+                onClicked: win.cancel()
+            }}
+
+            Button {{
+                text: "Queue Link"
+                highlighted: true
+                onClicked: win.submit()
+            }}
+        }}
+    }}
+
+    Component.onCompleted: {{
+        if (win.initialUrl.length > 0) {{
+            noteField.forceActiveFocus()
+        }} else {{
+            urlField.forceActiveFocus()
+        }}
+    }}
+}}
+"""
+
+
+def show_dialog(initial_url: str) -> dict | None:
+    qml_source = build_qml(initial_url)
+    env = os.environ.copy()
+    # Desktop launches have no terminal. Keep QML's result on the captured pipe.
+    env["QT_FORCE_STDERR_LOGGING"] = "1"
+    env.setdefault("QT_QUICK_CONTROLS_STYLE", "org.kde.desktop")
+
+    with tempfile.TemporaryDirectory(prefix="sb-ingest-") as tmpdir:
+        qml_path = pathlib.Path(tmpdir) / "dialog.qml"
+        qml_path.write_text(qml_source, encoding="utf-8")
+        rc, stdout, stderr = run_cmd(["qml6", "-a", "widget", str(qml_path)], env=env)
+
+    combined = f"{stdout}\n{stderr}"
+    error = f"Could not open Qt dialog (exit {rc})." if rc else "The dialog returned no result."
+    for line in reversed(combined.splitlines()):
+        idx = line.find(RESULT_PREFIX)
+        if idx != -1:
+            try:
+                data = json.loads(line[idx + len(RESULT_PREFIX):])
+            except json.JSONDecodeError:
+                error = "The dialog returned invalid JSON."
+                break
+            if isinstance(data, dict) and data.get("accepted") is False:
+                return None
+            if (
+                isinstance(data, dict)
+                and data.get("accepted") is True
+                and isinstance(data.get("url"), str)
+                and isinstance(data.get("watched"), bool)
+                and isinstance(data.get("note"), str)
+            ):
+                return data
+            error = "The dialog returned an invalid result."
+            break
+
+    notify("Second Brain — Dialog Error", f"{error} Link was not saved. Please try again.", icon="dialog-error")
+    return None
+
+
+def main() -> int:
+    clip = get_clipboard()
+    initial_url = clip if URL_RE.match(clip) else ""
+
+    result = show_dialog(initial_url)
+    if not result:
+        return 0
+
+    url = result["url"].strip()
+    watched = bool(result.get("watched", False))
+    note = result.get("note", "").strip()
+
+    if not URL_RE.match(url):
+        notify("Second Brain — Cancelled", f"Not a valid http(s) URL:\n{url}", icon="dialog-warning")
+        return 1
+
+    INGEST_DIR.mkdir(parents=True, exist_ok=True)
+    now = datetime.datetime.now().astimezone()
+    source_type, source_label = detect_source_label(url)
+
+    stamp = now.strftime("%Y-%m-%d_%H%M%S")
+    out_path = INGEST_DIR / f"{stamp} - {source_label}.md"
+    counter = 1
+    while out_path.exists():
+        out_path = INGEST_DIR / f"{stamp}-{counter} - {source_label}.md"
+        counter += 1
+
+    watched_label = "Yes (already watched)" if (watched and source_type == "youtube") else (
+        "No (not watched yet)" if source_type == "youtube" else (
+            "Yes (already reviewed)" if watched else "No (not reviewed yet)"
+        )
+    )
+    context_block = note if note else "(No additional context provided)"
+    content = (
+        "---\n"
+        "type: ingested-link\n"
+        f"url: {url}\n"
+        f"source_type: {source_type}\n"
+        f"watched: {'true' if watched else 'false'}\n"
+        f"captured_at: {now.isoformat(timespec='seconds')}\n"
+        "---\n\n"
+        "# Queued Link for Second Brain\n\n"
+        f"- **URL:** {url}\n"
+        f"- **Watched:** {watched_label}\n"
+        f"- **Captured:** {now.strftime('%Y-%m-%d %H:%M')}\n\n"
+        "## Context\n\n"
+        f"{context_block}\n"
+    )
+    out_path.write_text(content, encoding="utf-8")
+
+    display_url = url if len(url) <= 85 else f"{url[:82]}..."
+    status_tag = "Watched" if watched else "Unwatched"
+    summary = f"[{status_tag}] {display_url}" if not note else f"[{status_tag}] {display_url}\nNote: {note[:120]}"
+    notify("Queued for Second Brain", summary)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

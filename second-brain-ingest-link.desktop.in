@@ -1,0 +1,9 @@
+[Desktop Entry]
+Exec=@EXEC@
+Icon=bookmark-new
+Name=Second Brain Ingest Link
+Comment=Queue a clipboard URL and context note for Second Brain Manager
+NoDisplay=true
+StartupNotify=false
+Type=Application
+X-KDE-GlobalAccel-CommandShortcut=true
