@@ -15,15 +15,14 @@ Keep two permanent Orca workspaces, each on its matching branch.
 2. Run `python3 smoke_test.py` from the project root. It uses a temporary
    home and offscreen QML. Never publish a release from `dev`.
 3. Stage only your changes, review the staged diff and commit as Seth
-   without AI credits or trailers. This project is local-only. Do not add
-   a remote or create a hosted repository. If Seth later configures a
-   remote, push development commits to `dev`.
+   without AI credits or trailers. Push development commits to `origin/dev`.
+   Both branches are public. Keep secrets, captured links and private
+   notes out of Git.
 
 ## Releasing
 
 When Seth is ready to release, open a single `dev` to `main` pull request
-if a remote supports it. For local-only releases, review `git diff main...dev`
-in the `dev` workspace. In either case, merge only on Seth's instruction.
+on GitHub. Merge only on Seth's instruction.
 Prefer a merge commit to preserve ancestry.
 
 Keep both branches and workspaces after the merge. Sync `dev` with the
