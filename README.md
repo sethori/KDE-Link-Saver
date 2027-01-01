@@ -89,3 +89,7 @@ notification display require a desktop session.
 - No file? Check destination permissions, the Plasma session environment,
   and any external process that moves queued files. A terminal-only export
   does not change the running desktop session.
+
+## License
+
+KDE Link Saver is licensed under the [MIT License](LICENSE).
