@@ -48,7 +48,7 @@ timer = "Timer { interval: 100; running: true; onTriggered: { " + os.environ["AC
 path.write_text(path.read_text().replace("id: win", "id: win\n" + timer, 1))
 os.execv(os.environ["REAL_QML"], sys.argv)
 ''')
-    queue = home / "Documents/Obsidian/DROP ZONE/Ingest Second Brain"
+    queue = home / "Documents/Obsidian/DELUXE_VAULT/DROP ZONE/Ingest Second Brain"
     message = home / "message"
     for action in ["win.cancel()", "Qt.quit()", 'console.log("RESULT_JSON:bad"); Qt.quit()']:
         run(binary, ACTION=action).check_returncode()

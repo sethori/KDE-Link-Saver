@@ -34,9 +34,9 @@ the source. Neither command edits shortcut settings.
 
 ## Destination and shortcut
 
-The default is `~/Documents/Obsidian/DROP ZONE/Ingest Second Brain`.
-The folder is created on save. It can sit outside your vault. To change it
-for one run, use
+The default is `~/Documents/Obsidian/DELUXE_VAULT/DROP ZONE/Ingest Second Brain`,
+inside the Obsidian vault. The folder is created on save. Any other folder
+works too, inside or outside a vault. To change it for one run, use
 
 ```sh
 SECOND_BRAIN_INGEST_DIR="$HOME/Notes/Incoming" ~/.local/bin/second-brain-ingest-link

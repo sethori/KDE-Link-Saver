@@ -13,7 +13,7 @@ import sys
 import tempfile
 from urllib.parse import urlparse
 
-INGEST_DIR = pathlib.Path(os.environ.get("SECOND_BRAIN_INGEST_DIR") or "~/Documents/Obsidian/DROP ZONE/Ingest Second Brain").expanduser()
+INGEST_DIR = pathlib.Path(os.environ.get("SECOND_BRAIN_INGEST_DIR") or "~/Documents/Obsidian/DELUXE_VAULT/DROP ZONE/Ingest Second Brain").expanduser()
 URL_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
 RESULT_PREFIX = "RESULT_JSON:"
 
